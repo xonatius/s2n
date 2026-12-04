@@ -2563,6 +2563,43 @@ int s2n_connection_is_valid_for_cipher_preferences(struct s2n_connection *conn, 
     return 0;
 }
 
+int s2n_security_policy_supports_key_exchange_group(const char *version, const char *group_name, bool *supported)
+{
+    POSIX_ENSURE_REF(version);
+    POSIX_ENSURE_REF(group_name);
+    POSIX_ENSURE_REF(supported);
+    *supported = false;
+
+    const struct s2n_security_policy *security_policy = NULL;
+    POSIX_GUARD(s2n_find_security_policy_from_version(version, &security_policy));
+    POSIX_ENSURE_REF(security_policy);
+
+    /* Deliberately not filtered by what the linked libcrypto can negotiate:
+     * the group was already negotiated, so only policy membership is asked.
+     * Names are compared exactly so that every name reported by
+     * s2n_connection_get_key_exchange_group() can be looked up here.
+     */
+    const struct s2n_kem_preferences *kem_preferences = security_policy->kem_preferences;
+    POSIX_ENSURE_REF(kem_preferences);
+    for (size_t i = 0; i < kem_preferences->tls13_kem_group_count; i++) {
+        if (strcmp(kem_preferences->tls13_kem_groups[i]->name, group_name) == 0) {
+            *supported = true;
+            return S2N_SUCCESS;
+        }
+    }
+
+    const struct s2n_ecc_preferences *ecc_preferences = security_policy->ecc_preferences;
+    POSIX_ENSURE_REF(ecc_preferences);
+    for (size_t i = 0; i < ecc_preferences->count; i++) {
+        if (strcmp(ecc_preferences->ecc_curves[i]->name, group_name) == 0) {
+            *supported = true;
+            return S2N_SUCCESS;
+        }
+    }
+
+    return S2N_SUCCESS;
+}
+
 int s2n_validate_kem_preferences(const struct s2n_kem_preferences *kem_preferences, bool pq_kem_extension_required)
 {
     POSIX_ENSURE_REF(kem_preferences);

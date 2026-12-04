@@ -3451,13 +3451,44 @@ S2N_API extern int s2n_connection_tls_exporter(struct s2n_connection *conn,
 S2N_API extern int s2n_connection_get_cipher_iana_value(struct s2n_connection *conn, uint8_t *first, uint8_t *second);
 
 /**
- * Function to check if the cipher used by current connection is supported by the current
- * cipher preferences.
+ * Function to check if the protocol version and cipher suite negotiated by the connection are
+ * allowed by a security policy.
+ *
+ * @warning This function checks only the protocol version and the cipher suite. It does not check
+ * the negotiated key exchange group, so a connection that negotiated a group the security policy
+ * does not allow (for example a classical group under a post-quantum-only policy) is still
+ * reported as valid. To also check the key exchange group, pass the name returned by
+ * `s2n_connection_get_key_exchange_group()` to `s2n_security_policy_supports_key_exchange_group()`.
+ *
  * @param conn A pointer to the s2n connection
  * @param version A string representing the security policy to check against.
  * @returns 1 if the connection satisfies the cipher suite. 0 if the connection does not satisfy the cipher suite. -1 if there is an error.
  */
 S2N_API extern int s2n_connection_is_valid_for_cipher_preferences(struct s2n_connection *conn, const char *version);
+
+/**
+ * Checks whether a security policy allows a key exchange group.
+ *
+ * `group_name` is compared exactly (case-sensitive) against the names reported by
+ * `s2n_connection_get_key_exchange_group()`, for example `x25519` or `X25519MLKEM768`. The
+ * group is supported if it is in the security policy's list of elliptic curves or of TLS 1.3
+ * hybrid or pure post-quantum key exchange groups. A name that matches no group in the security
+ * policy, including a name s2n-tls does not recognize, is not supported.
+ *
+ * The answer depends only on the security policy, not on which groups the linked libcrypto
+ * can negotiate.
+ *
+ * This function does not check the protocol version or cipher suite. To check whether a
+ * connection's negotiated parameters are all allowed by a security policy, combine it with
+ * `s2n_connection_is_valid_for_cipher_preferences()`.
+ *
+ * @param version The security policy to check against, as accepted by `s2n_config_set_cipher_preferences()`.
+ * @param group_name The name of the key exchange group, as reported by `s2n_connection_get_key_exchange_group()`.
+ * @param supported Set to true if the security policy allows the group, false otherwise.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE if an argument is NULL or `version` is not a known security policy.
+ */
+S2N_API extern int s2n_security_policy_supports_key_exchange_group(const char *version, const char *group_name,
+        bool *supported);
 
 /**
  * Function to get the human readable elliptic curve name for the connection.
