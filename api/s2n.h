@@ -1765,6 +1765,38 @@ S2N_API extern int s2n_client_hello_get_supported_groups(struct s2n_client_hello
         uint16_t groups_count_max, uint16_t *groups_count);
 
 /**
+ * Retrieves the groups that the client sent key shares for in the key share extension.
+ *
+ * The IANA value of the group of each key share in the ClientHello that `ch` refers to is
+ * written to the provided `groups` array, in the order the client sent them, and
+ * `groups_count` is set to the number of key shares. Groups are reported exactly as sent:
+ * values that s2n-tls does not recognize, such as GREASE values, are included, and a group
+ * is reported once for each key share sent for it. The key shares themselves are not
+ * validated against their groups.
+ *
+ * A key share extension with no key shares is valid, and results in a `groups_count` of 0.
+ *
+ * `groups_count_max` should be set to the maximum capacity of the `groups` array. If
+ * `groups_count_max` is less than the number of received key shares, this function will
+ * error. To determine how large `groups` should be in advance, use
+ * `s2n_client_hello_get_extensions_length()` and divide the value by 4: each key share
+ * occupies at least 4 bytes of the ClientHello extensions, so there are never more key
+ * shares than that.
+ *
+ * If no key share extension was received from the peer, as with a TLS1.2 or SSLv2
+ * ClientHello, or the received key share extension is malformed, this function will error.
+ *
+ * @param ch A pointer to the ClientHello. Can be retrieved from a connection via
+ * `s2n_connection_get_client_hello()`.
+ * @param groups The array to populate with the groups of the received key shares.
+ * @param groups_count_max The maximum number of groups that can fit in the `groups` array.
+ * @param groups_count Returns the number of received key shares.
+ * @returns S2N_SUCCESS on success. S2N_FAILURE on failure.
+ */
+S2N_API extern int s2n_client_hello_get_key_share_groups(struct s2n_client_hello *ch, uint16_t *groups,
+        uint16_t groups_count_max, uint16_t *groups_count);
+
+/**
  * Gets the length of the first server name in a Client Hello.
  *
  * @param ch A pointer to the ClientHello

@@ -26,6 +26,9 @@ Call `s2n_client_hello_get_extensions()` to retrieve the entire list of extensio
 Call `s2n_client_hello_get_supported_groups()` to retrieve the entire list of
 supported groups sent by the client.
 
+Call `s2n_client_hello_get_key_share_groups()` to retrieve the list of groups
+the client sent key shares for.
+
 ## SSLv2
 s2n-tls will not negotiate SSLv2, but will accept SSLv2 ClientHellos advertising a
 higher protocol version like SSLv3 or TLS1.0. This was a backwards compatibility

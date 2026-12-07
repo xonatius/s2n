@@ -20,5 +20,17 @@
 
 extern const s2n_extension_type s2n_client_key_share_extension;
 
+/* The framing of the client's KeyShareEntry list, shared by the handshake and
+ * s2n_client_hello_get_key_share_groups() so both treat the same bytes as malformed.
+ *
+ * s2n_client_key_share_parse_list_size() reads the list length and requires it to
+ * equal the bytes remaining in `extension`. Then, while bytes remain,
+ * s2n_client_key_share_parse_entry() reads one entry and points `key_share` at its
+ * key_exchange bytes inside `extension`; it does not check the share against its group.
+ */
+S2N_RESULT s2n_client_key_share_parse_list_size(struct s2n_stuffer *extension);
+S2N_RESULT s2n_client_key_share_parse_entry(struct s2n_stuffer *extension, uint16_t *named_group,
+        struct s2n_blob *key_share);
+
 /* Old-style extension functions -- remove after extensions refactor is complete */
 int s2n_extensions_client_key_share_recv(struct s2n_connection *conn, struct s2n_stuffer *extension);
