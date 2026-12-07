@@ -119,6 +119,61 @@ impl ClientHello {
         Ok(out)
     }
 
+    /// Corresponds to [`s2n_client_hello_get_supported_groups`].
+    ///
+    /// Returns the IANA values of the groups in the supported_groups extension.
+    /// Returns an error if the extension is absent or malformed.
+    pub fn supported_groups(&self) -> Result<Vec<u16>, Error> {
+        let extension_length = unsafe {
+            s2n_client_hello_get_extension_length(
+                self.deref_mut_ptr(),
+                s2n_tls_extension_type::SUPPORTED_GROUPS,
+            )
+            .into_result()?
+        };
+        // Each group is 2 bytes, so the extension can't hold more groups than this.
+        let groups_count_max = u16::try_from(extension_length / 2).unwrap_or(u16::MAX);
+        self.groups_list(groups_count_max, s2n_client_hello_get_supported_groups)
+    }
+
+    /// Corresponds to [`s2n_client_hello_get_key_share_groups`].
+    ///
+    /// Returns the IANA values of the groups the client sent key shares for, in
+    /// the client's order and exactly as sent. Returns an error if the key_share
+    /// extension is absent, as in a TLS1.2 ClientHello, or malformed.
+    pub fn key_share_groups(&self) -> Result<Vec<u16>, Error> {
+        let extensions_length =
+            unsafe { s2n_client_hello_get_extensions_length(self.deref_mut_ptr()).into_result()? };
+        // Each key share is at least 4 bytes, so the extensions can't hold more key shares than this.
+        let groups_count_max = u16::try_from(extensions_length / 4).unwrap_or(u16::MAX);
+        self.groups_list(groups_count_max, s2n_client_hello_get_key_share_groups)
+    }
+
+    fn groups_list(
+        &self,
+        groups_count_max: u16,
+        get_groups: unsafe extern "C" fn(
+            *mut s2n_client_hello,
+            *mut u16,
+            u16,
+            *mut u16,
+        ) -> libc::c_int,
+    ) -> Result<Vec<u16>, Error> {
+        let mut groups = vec![0; groups_count_max as usize];
+        let mut groups_count = 0;
+        unsafe {
+            get_groups(
+                self.deref_mut_ptr(),
+                groups.as_mut_ptr(),
+                groups_count_max,
+                &mut groups_count,
+            )
+            .into_result()?;
+        }
+        groups.truncate(groups_count as usize);
+        Ok(groups)
+    }
+
     /// Corresponds to [`s2n_client_hello_get_raw_message`], but also
     /// calls [`s2n_client_hello_get_raw_message_length`].
     ///
@@ -205,5 +260,58 @@ mod tests {
         let client_hello = ClientHello::parse_client_hello(raw_client_hello.as_slice()).unwrap();
         let server_name = client_hello.server_name().unwrap();
         assert_eq!("incoming.telemetry.mozilla.org".as_bytes(), server_name);
+    }
+
+    /// Wraps `extensions` in a minimal ClientHello message, including the
+    /// message header.
+    fn client_hello_with_extensions(extensions: &[u8]) -> Vec<u8> {
+        let mut body = vec![0x03, 0x03];
+        // random
+        body.extend_from_slice(&[0x01; 32]);
+        // empty session id
+        body.push(0x00);
+        // cipher suites: TLS_AES_128_GCM_SHA256
+        body.extend_from_slice(&[0x00, 0x02, 0x13, 0x01]);
+        // compression methods: null
+        body.extend_from_slice(&[0x01, 0x00]);
+        body.extend_from_slice(&(extensions.len() as u16).to_be_bytes());
+        body.extend_from_slice(extensions);
+
+        let mut message = vec![0x01];
+        message.extend_from_slice(&(body.len() as u32).to_be_bytes()[1..]);
+        message.extend_from_slice(&body);
+        message
+    }
+
+    #[test]
+    fn groups() {
+        let extensions = [
+            // supported_groups: GREASE, X25519MLKEM768, x25519, secp256r1
+            0x00, 0x0a, 0x00, 0x0a, 0x00, 0x08, 0x0a, 0x0a, 0x11, 0xec, 0x00, 0x1d, 0x00, 0x17,
+            // key_share: GREASE with a 1-byte share, X25519MLKEM768 with an empty
+            // share, then x25519 with a 2-byte share
+            0x00, 0x33, 0x00, 0x11, 0x00, 0x0f, 0x0a, 0x0a, 0x00, 0x01, 0x00, 0x11, 0xec, 0x00,
+            0x00, 0x00, 0x1d, 0x00, 0x02, 0xaa, 0xbb,
+        ];
+        let raw_client_hello = client_hello_with_extensions(&extensions);
+        let client_hello = ClientHello::parse_client_hello(&raw_client_hello).unwrap();
+
+        assert_eq!(
+            client_hello.supported_groups().unwrap(),
+            [0x0a0a, 0x11ec, 0x001d, 0x0017]
+        );
+        assert_eq!(
+            client_hello.key_share_groups().unwrap(),
+            [0x0a0a, 0x11ec, 0x001d]
+        );
+    }
+
+    #[test]
+    fn groups_without_extensions() {
+        let raw_client_hello = client_hello_with_extensions(&[]);
+        let client_hello = ClientHello::parse_client_hello(&raw_client_hello).unwrap();
+
+        assert!(client_hello.supported_groups().is_err());
+        assert!(client_hello.key_share_groups().is_err());
     }
 }
